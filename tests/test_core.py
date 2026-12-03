@@ -430,6 +430,10 @@ def test_wtg_pq_limit_violations_use_same_sweep_point_and_include_only_breaches(
         "Q (Mvar)": -4.0,
         "Limit (Mvar)": -3.0,
         "Excess (Mvar)": 1.0,
+        "P at 15 MW (MW)": 15.0,
+        "Q at 15 MW (Mvar)": -1.0,
+        "Limit at 15 MW (Mvar)": -2.0,
+        "Excess at 15 MW (Mvar)": None,
     }
     assert by_limit["Qmax"]["P at worst point (MW)"] == 30
     assert by_limit["Qmax"]["Q (Mvar)"] == 5
