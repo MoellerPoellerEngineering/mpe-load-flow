@@ -30,6 +30,7 @@ from data_loader import (
     parse_cases,
 )
 from limit_analysis import (
+    ViolationRow,
     equipment_loading_limit_violations,
     wtg_pq_limit_violations,
     wtg_voltage_limit_violations,
@@ -56,7 +57,7 @@ TAB_NAMES = ("WTG P–Q", "WTG Terminal Voltage", "Equipment Loading", "POC P–
 LAYOUTS = ("1 plot", "1×2", "2×2")
 CASE_FILTER_DEFAULTS_VERSION = 2
 PLOT_CACHE_VERSION = 24
-VIOLATION_CACHE_VERSION = 1
+VIOLATION_CACHE_VERSION = 3
 _PLOT_WIDTH_SENSOR = st.components.v2.component(
     "mpe_plot_width_sensor",
     html='<div id="plot-width-sensor" aria-hidden="true"></div>',
@@ -199,12 +200,12 @@ def _cached_mapping(signature: tuple[str, str, str], _source: InputFile) -> Mapp
 @st.cache_data(show_spinner=False, max_entries=32, scope="session")
 def _cached_violation_rows(
     signature: tuple[object, ...],
-    _builder: Callable[..., Sequence[dict[str, str | int | float]]],
+    _builder: Callable[..., Sequence[ViolationRow]],
     _cases: tuple[CaseData, ...],
     _selected_objects: tuple[str, ...],
     _labels: dict[str, str],
     _parameters: tuple[object, ...],
-) -> tuple[dict[str, str | int | float], ...]:
+) -> tuple[ViolationRow, ...]:
     return tuple(_builder(_cases, _selected_objects, _labels, *_parameters))
 
 
@@ -494,7 +495,7 @@ def _measure_plot_panel(layout: str) -> None:
 
 def _selected_violation_bundle_ids(
     selection_key: str | None,
-    rows: Sequence[dict[str, str | int | float]],
+    rows: Sequence[ViolationRow],
 ) -> frozenset[tuple[str, str]] | None:
     if selection_key is None:
         return None
@@ -511,7 +512,7 @@ def _selected_violation_bundle_ids(
 
 def _violation_table_key(
     tab_id: str,
-    rows: Sequence[dict[str, str | int | float]],
+    rows: Sequence[ViolationRow],
     cases: Sequence[CaseData],
     selected_objects: Sequence[str],
 ) -> str:
@@ -524,15 +525,155 @@ def _violation_table_key(
     return f"{tab_id}_limit_violations_{digest}"
 
 
+def _format_excess_for_display(value: object, decimal_places: int = 3) -> str:
+    if pd.isna(value):
+        return "—"
+    numeric_value = float(value)
+    formatted_value = f"{numeric_value:.{decimal_places}f}"
+    if numeric_value > 0 and formatted_value == f"{0:.{decimal_places}f}":
+        threshold = f"{10 ** -decimal_places:.{decimal_places}f}"
+        return f"<{threshold}"
+    return formatted_value
+
+
 def _render_violation_table(
     selection_key: str,
     title: str,
-    rows: Sequence[dict[str, str | int | float]],
+    rows: Sequence[ViolationRow],
     empty_message: str,
 ) -> None:
     st.subheader(title)
     if not rows:
         st.info(empty_message)
+        return
+
+    comparison = {
+        "Q (Mvar)": (
+            "Limit (Mvar)",
+            "Q at 15 MW (Mvar)",
+            "Limit at 15 MW (Mvar)",
+            "Excess at 15 MW (Mvar)",
+            "Mvar",
+        ),
+        "Voltage (p.u.)": (
+            "Limit (p.u.)",
+            "Voltage at 15 MW (p.u.)",
+            "Limit at 15 MW (p.u.)",
+            "Excess at 15 MW (p.u.)",
+            "p.u.",
+        ),
+    }
+    measured_column = next((column for column in comparison if column in rows[0]), None)
+    if "P at 15 MW (MW)" in rows[0] and measured_column is not None:
+        worst_limit_column, normal_value_column, normal_limit_column, normal_excess_column, unit = (
+            comparison[measured_column]
+        )
+        voltage_comparison = measured_column == "Voltage (p.u.)"
+        if voltage_comparison:
+            columns = [
+                ("Violation", "Case"),
+                ("Violation", "WTG"),
+                ("Voltage Limit", "Type"),
+                ("Voltage Limit", "Limit (p.u.)"),
+                ("With boost — worst point in sweep", "P (MW)"),
+                ("With boost — worst point in sweep", measured_column),
+                ("With boost — worst point in sweep", f"Excess ({unit})"),
+                ("Without boost — 15 MW operating point", "P (MW)"),
+                ("Without boost — 15 MW operating point", measured_column),
+                ("Without boost — 15 MW operating point", f"Excess ({unit})"),
+            ]
+            row_columns = (
+                "Case",
+                "WTG",
+                "Limit",
+                worst_limit_column,
+                "P at worst point (MW)",
+                measured_column,
+                f"Excess ({unit})",
+                "P at 15 MW (MW)",
+                normal_value_column,
+                normal_excess_column,
+            )
+            numeric_columns = [
+                column
+                for column in columns
+                if column
+                not in {
+                    ("Violation", "Case"),
+                    ("Violation", "WTG"),
+                    ("Voltage Limit", "Type"),
+                }
+            ]
+        else:
+            columns = [
+                ("Violation", "Case"),
+                ("Violation", "WTG"),
+                ("Violation", "Limit"),
+                ("With boost — worst point in sweep", "P (MW)"),
+                ("With boost — worst point in sweep", measured_column),
+                ("With boost — worst point in sweep", worst_limit_column),
+                ("With boost — worst point in sweep", f"Excess ({unit})"),
+                ("Without boost — 15 MW operating point", "P (MW)"),
+                ("Without boost — 15 MW operating point", measured_column),
+                ("Without boost — 15 MW operating point", worst_limit_column),
+                ("Without boost — 15 MW operating point", f"Excess ({unit})"),
+            ]
+            row_columns = (
+                "Case",
+                "WTG",
+                "Limit",
+                "P at worst point (MW)",
+                measured_column,
+                worst_limit_column,
+                f"Excess ({unit})",
+                "P at 15 MW (MW)",
+                normal_value_column,
+                normal_limit_column,
+                normal_excess_column,
+            )
+            numeric_columns = columns[3:]
+        display_rows = [[row[column] for column in row_columns] for row in rows]
+        display_frame = pd.DataFrame(
+            display_rows,
+            columns=pd.MultiIndex.from_tuples(columns),
+        )
+        for column in numeric_columns:
+            display_frame[column] = pd.to_numeric(display_frame[column], errors="coerce")
+        normal_excess_display_column = ("Without boost — 15 MW operating point", f"Excess ({unit})")
+        no_breach_indices = [
+            index
+            for index, row in enumerate(rows)
+            if row["P at 15 MW (MW)"] is not None and row[normal_excess_column] is None
+        ]
+        display_formatters = {column: "{:.3f}" for column in numeric_columns}
+        display_formatters.update(
+            {
+                column: _format_excess_for_display
+                for column in numeric_columns
+                if column[1].startswith("Excess (")
+            }
+        )
+        formatted_frame = display_frame.style.format(display_formatters, na_rep="—")
+        if no_breach_indices:
+            formatted_frame = formatted_frame.format(
+                lambda _value: "None",
+                subset=pd.IndexSlice[no_breach_indices, normal_excess_display_column],
+                na_rep="None",
+            )
+        st.caption(
+            "At 15 MW, the measured value and limit remain visible when within limits; "
+            "None in Excess means no breach. Dashes mean no usable 15 MW point."
+        )
+        st.dataframe(
+            formatted_frame,
+            hide_index=True,
+            width="stretch",
+            height=min(68 + 36 * min(len(rows), 8), 350),
+            key=selection_key,
+            on_select="rerun",
+            selection_mode="multi-row",
+            lazy=False,
+        )
         return
 
     number_formats = {
@@ -548,8 +689,21 @@ def _render_violation_table(
         "Limit (%)": "%.3f",
         "Excess (%)": "%.3f",
     }
+    display_frame = pd.DataFrame(rows)
+    display_formatters = {}
+    for column, format_string in number_formats.items():
+        if column not in display_frame.columns:
+            continue
+        decimal_places = int(format_string.rsplit(".", 1)[1][:-1])
+        if column.startswith("Excess ("):
+            display_formatters[column] = lambda value, places=decimal_places: _format_excess_for_display(
+                value, places
+            )
+        else:
+            display_formatters[column] = f"{{:{format_string[1:]}}}"
+
     st.dataframe(
-        rows,
+        display_frame.style.format(display_formatters, na_rep="—"),
         hide_index=True,
         width="stretch",
         height=min(42 + 36 * min(len(rows), 8), 330),
@@ -572,7 +726,7 @@ def _render_plotset(
     layout: str,
     *,
     violation_heading: str | None = None,
-    violation_rows: Sequence[dict[str, str | int | float]] | None = None,
+    violation_rows: Sequence[ViolationRow] | None = None,
     violation_empty_message: str = "",
     violation_table_key: str | None = None,
     case_option_rows: Sequence[dict[str, str]] = (),

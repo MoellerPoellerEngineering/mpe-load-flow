@@ -17,6 +17,14 @@ The dashboard and landing page are separate public Streamlit Community Cloud app
 
 Uploaded files remain in the current browser session. Do not use client data in public issue reports or examples.
 
+## Equipment selection and violation tables
+
+Use **All** beside the equipment chips to select every channel available in the active chart or group. A plain chip click selects one channel; Ctrl-click adds or removes channels.
+
+The WTG P–Q and terminal-voltage violation tables compare **With boost — worst point in sweep** with **Without boost — 15 MW operating point**. At 15 MW, the dashboard uses an exact sample or interpolates between adjacent samples that bracket 15 MW; it does not extrapolate. P–Q also interpolates the matching Qmin or Qmax limit. Terminal voltage uses the current Min/Max reference, shown once for both operating points.
+
+The measured value and limit remain visible when the 15 MW point is within limits. **None** in Excess means no breach; a dash means there is no usable 15 MW point. A small positive excess that would round to `0.000` displays as `<0.001`. Selecting violation rows filters the matching plot traces; clearing the selection restores all currently filtered traces.
+
 ## Run locally
 
 Create the dedicated Conda environment and start the app from this repository directory:
