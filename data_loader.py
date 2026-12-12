@@ -245,6 +245,17 @@ def parse_csv_case(source: InputFile) -> tuple[CaseData | None, tuple[Validation
     if not objects or not descriptions:
         issue = ValidationIssue("error", "csv_headers", "CSV header rows are empty.", source.source_path, case_id)
         return None, (issue,)
+    # A result-per-row export has no sweep axis. Numeric study IDs are not indices.
+    if {cell.strip().casefold() for cell in objects} >= {
+        "study_case", "object_class", "object_name", "result_variable", "unit", "value"
+    }:
+        issue = ValidationIssue(
+            "error", "long_form_csv",
+            "This long-form result table is not a load-flow sweep. Export one wide CSV per case "
+            "with Results and Index header rows, a numeric sweep index and one column per channel.",
+            source.source_path, case_id,
+        )
+        return None, (issue,)
     if objects[0].strip().casefold() != "results" or descriptions[0].strip().casefold() != "index":
         issues.append(
             ValidationIssue(
@@ -306,6 +317,15 @@ def parse_csv_case(source: InputFile) -> tuple[CaseData | None, tuple[Validation
                     column_position=0,
                 )
             )
+
+    if not any(value is not None for value in sweep_index):
+        issue = ValidationIssue(
+            "error", "missing_sweep_index",
+            "No numeric sweep index was found. Use one wide CSV per case with a numeric first column "
+            "after the two header rows.",
+            source.source_path, case_id, column_position=0,
+        )
+        return None, (issue,)
 
     channels: list[Channel] = []
     blank_positions: list[int] = []

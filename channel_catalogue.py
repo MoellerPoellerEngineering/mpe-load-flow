@@ -41,15 +41,25 @@ def _unitless_metric(description: str) -> str:
     return normalise_description(re.split(r"\s+in\s+", description, maxsplit=1, flags=re.IGNORECASE)[0])
 
 
+_MATCHES = {
+    role: tuple((raw, normalise_description(raw)) for raw in descriptions)
+    for role, descriptions in ROLE_DESCRIPTIONS.items()
+}
+_BASES = {
+    role: frozenset(_unitless_metric(raw) for raw in descriptions)
+    for role, descriptions in ROLE_DESCRIPTIONS.items()
+}
+
+
 def resolve_channel(case: CaseData, object_name: str, role: str) -> ChannelResolution:
     channels = _object_channels(case, object_name)
     descriptions = ROLE_DESCRIPTIONS.get(role)
     if descriptions:
-        for expected in descriptions:
+        for expected, norm in _MATCHES[role]:
             matches = [
                 channel
                 for channel in channels
-                if normalise_description(channel.metric_description) == normalise_description(expected)
+                if normalise_description(channel.metric_description) == norm
             ]
             if len(matches) == 1:
                 return ChannelResolution(matches[0], "found")
@@ -61,7 +71,7 @@ def resolve_channel(case: CaseData, object_name: str, role: str) -> ChannelResol
                     f"`{object_name}` has duplicate `{expected}` channels at columns {positions}.",
                 )
 
-        expected_bases = {_unitless_metric(description) for description in descriptions}
+        expected_bases = _BASES[role]
         conflicts = [channel for channel in channels if _unitless_metric(channel.metric_description) in expected_bases]
         if conflicts:
             found = ", ".join(

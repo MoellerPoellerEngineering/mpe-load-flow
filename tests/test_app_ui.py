@@ -86,6 +86,15 @@ def test_empty_app_keeps_upload_in_sidebar_and_main_area_clear():
     assert any("Upload a CSV or ZIP" in item.value for item in app.info)
 
 
+def test_uploaded_long_form_table_shows_an_actionable_error_instead_of_empty_plots():
+    raw = (b"study_case,object_class,object_name,result_variable,unit,value\n"
+           b"Case1,ElmTerm,Bus1,m:u,p.u.,1.0\nCase1,ElmTerm,Bus2,m:u,p.u.,1.1\n")
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=45).run()
+    app.sidebar.file_uploader[0].set_value(("rows.csv", raw, "text/csv")).run()
+    assert not app.exception and not app.tabs
+    assert any("wide CSV per case" in issue for issue in app.dataframe[0].value["Issue"])
+
+
 def test_uploaded_csv_loads_cases_and_shows_all_five_plot_tabs():
     app = AppTest.from_string(_app_test_script(), default_timeout=45).run()
     app.sidebar.file_uploader[0].set_value(("StudyA__V1.csv", _uploaded_chart_csv(), "text/csv")).run()

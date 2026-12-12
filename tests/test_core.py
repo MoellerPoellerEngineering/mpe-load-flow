@@ -196,6 +196,29 @@ def test_parser_excludes_unheaded_zeros_but_keeps_labelled_zero():
     assert any(issue.code == "blank_channel_headings" for issue in parsed.issues)
 
 
+def test_long_form_results_are_not_sweeps_even_with_numeric_case_ids():
+    bad = InputFile(
+        "rows.csv", "rows.csv",
+        b"study_case,object_class,object_name,object_full_name,db_object_key,result_variable,description,unit,value\n"
+        b"1,ElmTerm,Bus1,Grid/Bus1,a,m:u,Voltage,p.u.,1.0\n"
+        b"2,ElmTerm,Bus2,Grid/Bus2,b,m:u,Voltage,p.u.,1.1\n",
+    )
+    good = InputFile("sweep.csv", "sweep.csv", _csv_bytes())
+    parsed = parse_cases([bad, good])
+    assert [case.case_id for case in parsed.cases] == ["sweep"]
+    assert any(i.code == "long_form_csv" and i.severity == "error" and i.case_id == "rows"
+               for i in parsed.issues)
+
+
+def test_missing_index_is_not_zero_and_partial_index_preserves_sample_positions():
+    raw = b"Results,WTG 1\nIndex,Active Power in MW\n,2\nnan,3\n"
+    result = parse_cases([InputFile("bad.csv", "bad.csv", raw)])
+    assert not result.cases and result.issues[0].code == "missing_sweep_index"
+    partial = parse_cases([InputFile("ok.csv", "ok.csv", raw + b"0,4\n")])
+    assert partial.cases[0].sweep_index == (None, None, 0)
+    assert partial.cases[0].channels[0].numeric_values == (2, 3, 4)
+
+
 def test_parser_treats_non_finite_values_as_missing_samples():
     content = _csv_bytes(
         value_overrides={"Active Power in MW": (float("nan"), float("inf"), float("-inf"))}
